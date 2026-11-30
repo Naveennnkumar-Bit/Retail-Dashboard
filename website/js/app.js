@@ -3,7 +3,7 @@
 
 const App = { ms: {} };
 
-App.PAGES = ['overview', 'pl', 'team', 'products', 'customers', 'returns', 'explorer', 'upload', 'data'];
+App.PAGES = ['overview', 'pl', 'team', 'products', 'customers', 'returns', 'upload'];
 App.sb = null;          // Supabase client when config.js is filled in
 
 App.loadData = async function () {
@@ -26,12 +26,13 @@ App.loadData = async function () {
   GD.latest = GD.months[GD.months.length - 1];
   GD.curFY = GD.pm.fy(GD.latest);
   GD.fys = [...new Set(GD.months.map(GD.pm.fy))].sort();
-  const meta = GD.data.meta || {};
-  document.getElementById('pill').textContent = 'Updated ' + (meta.source_modified || meta.generated || '').split(' ')[0];
 };
 
 App.loadStatus = async function () {
-  if (App.sb) { GD.api = null; return; }   // live-data mode: updates happen via add_month.py, not this page
+  // When server.py serves this page, its /api lets the master drop the month's
+  // files right here (the server saves to retail_pnl.db and pushes the changed
+  // months to Supabase). On static hosting the probe fails and the Upload page
+  // shows the offline steps instead.
   try {
     const r = await fetch('./api/status', { cache: 'no-cache' });
     GD.api = r.ok ? await r.json() : null;
@@ -78,6 +79,23 @@ App.start = async function () {
     const out = document.getElementById('btn-logout');
     out.hidden = false;
     out.addEventListener('click', async () => { try { await App.sb.auth.signOut(); } catch (e) {} location.reload(); });
+    let email = '';
+    try { email = (await App.sb.auth.getSession()).data.session?.user?.email || ''; } catch (e) { /* chip stays hidden */ }
+    if (email) {
+      document.getElementById('who').hidden = false;
+      document.getElementById('who-email').textContent = email;
+      document.getElementById('who-av').textContent = email.slice(0, 2).toUpperCase();
+    }
+    // master-only areas: Upload files page + the Monthly update card
+    const masters = ((window.GD_CONFIG || {}).masterEmails || []).map((e) => String(e).toLowerCase());
+    if (masters.length && !masters.includes(email.toLowerCase())) {
+      const b = document.querySelector('#nav button[data-page="upload"]');
+      if (b) b.remove();
+      const sc = document.querySelector('.side-card');
+      if (sc) sc.remove();
+      App.PAGES = App.PAGES.filter((p) => p !== 'upload');
+      if (GD.state.page === 'upload') GD.state.page = 'overview';
+    }
   }
 
   document.getElementById('loading').hidden = true;
@@ -135,6 +153,8 @@ App.refreshAfterCommit = async function () {
   per.innerHTML = opts.map(([v, l]) => `<option value="${v}">${l}</option>`).join('');
   per.value = opts.some(([v]) => v === keep) ? keep : 'ytd';
   f.period = per.value;
+  App.renderPeriodChips(opts);
+  App.syncQuick();
   const mopts = GD.months.map((m) => `<option value="${m}">${GD.pm.label(m)}</option>`).join('');
   const from = document.getElementById('f-from'), to = document.getElementById('f-to');
   from.innerHTML = mopts; to.innerHTML = mopts;
@@ -158,7 +178,7 @@ App.initFilters = function () {
   ];
   per.innerHTML = opts.map(([v, l]) => `<option value="${v}">${l}</option>`).join('');
   per.value = f.period;
-  per.addEventListener('change', () => { f.period = per.value; App.syncCustom(); App.render(); });
+  App.renderPeriodChips(opts);
 
   // custom range
   const from = document.getElementById('f-from'), to = document.getElementById('f-to');
@@ -170,10 +190,12 @@ App.initFilters = function () {
   from.addEventListener('change', () => { f.from = from.value; App.render(); });
   to.addEventListener('change', () => { f.to = to.value; App.render(); });
 
-  // compare
+  // compare chips
   const cmp = document.getElementById('f-cmp');
   cmp.value = f.cmp;
-  cmp.addEventListener('change', () => { f.cmp = cmp.value; App.render(); });
+  document.querySelectorAll('#cmp-quick .chip').forEach((b) => b.addEventListener('click', () => {
+    f.cmp = b.dataset.cmp; cmp.value = f.cmp; App.syncQuick(); App.render();
+  }));
 
   // multiselects
   const mk = (id, key, placeholder) => {
@@ -201,10 +223,31 @@ App.initFilters = function () {
     Object.assign(f, { period: 'ytd', cmp: 'ly', rsm: [], asm: [], zone: [], state: [], chan: [], l0: [], l1: [], type: [] });
     per.value = 'ytd'; cmp.value = 'ly';
     for (const k of Object.keys(App.ms)) App.ms[k].set([]);
-    App.syncCustom(); App.render();
+    App.syncCustom(); App.syncQuick(); App.render();
   });
 
   App.syncCustom();
+  App.syncQuick();
+};
+
+/* Period presets as one-tap chips (the hidden #f-period select stays the state carrier). */
+App.renderPeriodChips = function (opts) {
+  const wrap = document.getElementById('per-quick');
+  const f = GD.state.f;
+  const short = { latest: 'Latest month', l3m: '3M', l6m: '6M', l12m: '12M', all: 'All', custom: 'Custom…' };
+  wrap.innerHTML = opts.map(([v, l]) =>
+    `<button type="button" class="chip${f.period === v ? ' on' : ''}" data-per="${v}" title="${GD.esc(l)}">${GD.esc(short[v] || l)}</button>`).join('');
+  wrap.querySelectorAll('button').forEach((b) => b.addEventListener('click', () => {
+    f.period = b.dataset.per;
+    document.getElementById('f-period').value = f.period;
+    App.syncCustom(); App.syncQuick(); App.render();
+  }));
+};
+
+App.syncQuick = function () {
+  const f = GD.state.f;
+  document.querySelectorAll('#per-quick .chip').forEach((b) => b.classList.toggle('on', b.dataset.per === f.period));
+  document.querySelectorAll('#cmp-quick .chip').forEach((b) => b.classList.toggle('on', b.dataset.cmp === f.cmp));
 };
 
 App.syncCustom = function () {
@@ -237,15 +280,27 @@ App.initNav = function () {
   });
 };
 
+App.TITLES = {
+  overview: 'Overview', pl: 'P&L statement', team: 'Sales team', products: 'Products',
+  customers: 'Customers & regions', returns: 'Returns & sampling', upload: 'Upload files',
+};
+
 App.setPage = function (page, pushHash) {
   GD.state.page = page;
   document.querySelectorAll('#nav button').forEach((b) => b.classList.toggle('on', b.dataset.page === page));
+  if (App.TITLES[page]) document.getElementById('page-title').textContent = App.TITLES[page];
   if (pushHash) { try { history.replaceState(null, '', '#' + page); } catch (e) { /* file:// */ } }
   App.render();
 };
 
 /* ---------- render ---------- */
 App.render = function () {
+  // the Upload page takes whole months, so the filter bar has no meaning there
+  const noFilters = GD.state.page === 'upload';
+  document.getElementById('fbar').hidden = noFilters;
+  document.getElementById('chips').hidden = noFilters;
+  document.getElementById('notes').hidden = noFilters;
+
   App.syncOptions();
   const M = GD.selection();
   const T = GD.totAll(M.sel);

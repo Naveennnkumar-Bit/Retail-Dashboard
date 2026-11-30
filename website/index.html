@@ -2,9 +2,11 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#E8EAEF">
 <title>GO DESi | Retail P&L</title>
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%231F9D5B'/%3E%3Ctext x='32' y='42' font-family='Arial' font-size='26' font-weight='bold' fill='white' text-anchor='middle'%3EGD%3C/text%3E%3C/svg%3E">
+<link rel="icon" type="image/png" href="./logo.png">
+<link rel="apple-touch-icon" href="./logo.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap">
@@ -17,7 +19,7 @@
 
 <div id="login" class="loading" hidden>
   <form class="login-box" id="login-form">
-    <div class="login-logo">GD</div>
+    <img class="login-logo" src="./logo.png" alt="GO DESi">
     <div class="login-t">Retail P&amp;L Dashboard</div>
     <div class="login-s">Sign in to see the numbers</div>
     <input type="email" id="login-email" class="sel" placeholder="Email" autocomplete="username" required>
@@ -35,81 +37,113 @@
 </div>
 
 <div id="app" hidden>
-  <header class="top">
-    <div class="logo">GD</div>
-    <div class="tt">
-      <h1>Retail P&amp;L Dashboard</h1>
-      <div class="sub">Revenue to net margin, from the tracker&rsquo;s Base sheet</div>
-    </div>
-    <div class="pill" id="pill">Updated &mdash;</div>
-    <button class="btn btn-ghost btn-sm" id="btn-logout" type="button" hidden style="position:relative;z-index:1">Sign out</button>
-  </header>
 
-  <div class="fbar" id="fbar">
-    <div class="f-item">
-      <label for="f-period">Period</label>
-      <select id="f-period" class="sel"></select>
+  <aside class="side">
+    <div class="brand"><img class="blogo" src="./logo.png" alt="GO DESi"><b>GO DESi</b></div>
+    <nav class="snav" id="nav">
+      <button data-page="overview" class="on" type="button">
+        <svg viewBox="0 0 24 24"><path d="M3 10.5L12 3l9 7.5M5 9.5V21h14V9.5"/></svg>
+        Overview<span class="dot"></span></button>
+      <button data-page="pl" type="button">
+        <svg viewBox="0 0 24 24"><path d="M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6"/></svg>
+        P&amp;L statement<span class="dot"></span></button>
+      <button data-page="team" type="button">
+        <svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.2"/><path d="M3.5 20c.6-3.4 2.6-5 5.5-5s4.9 1.6 5.5 5M15 5.5a3.2 3.2 0 0 1 0 5M16.5 15.6c2.2.6 3.6 2 4 4.4"/></svg>
+        Sales team<span class="dot"></span></button>
+      <button data-page="products" type="button">
+        <svg viewBox="0 0 24 24"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9L12 3zM4 7.5l8 4.5 8-4.5M12 12v9"/></svg>
+        Products<span class="dot"></span></button>
+      <button data-page="customers" type="button">
+        <svg viewBox="0 0 24 24"><path d="M4 9l1-5h14l1 5M4 9v11h16V9M4 9h16M9 20v-6h6v6"/></svg>
+        Customers<span class="dot"></span></button>
+      <button data-page="returns" type="button">
+        <svg viewBox="0 0 24 24"><path d="M9 14l-4-4 4-4M5 10h9a5 5 0 0 1 0 10h-3"/></svg>
+        Returns<span class="dot"></span></button>
+      <button data-page="upload" type="button">
+        <svg viewBox="0 0 24 24"><path d="M12 16V4m0 0l-4 4m4-4l4 4M4 16v4h16v-4"/></svg>
+        Upload files<span class="dot"></span></button>
+    </nav>
+    <div class="side-card">
+      <div class="sic"><svg viewBox="0 0 24 24"><path d="M12 16V4m0 0l-4 4m4-4l4 4M4 16v4h16v-4"/></svg></div>
+      <div class="t">Monthly update</div>
+      <div class="s">Drop the month&rsquo;s raw files and the whole dashboard refreshes.</div>
+      <button class="btn-black" type="button" onclick="App.setPage('upload', true)">Upload files</button>
     </div>
-    <div class="f-item" id="f-custom-wrap" hidden>
-      <label for="f-from">From / to</label>
-      <span class="f-pair">
-        <select id="f-from" class="sel"></select>
-        <select id="f-to" class="sel"></select>
-      </span>
-    </div>
-    <div class="f-item">
-      <label for="f-cmp">Compare</label>
-      <select id="f-cmp" class="sel">
+  </aside>
+
+  <div class="main">
+    <header class="mhead">
+      <div>
+        <h1 id="page-title">Overview</h1>
+      </div>
+      <div class="mh-right">
+        <button class="icbtn" id="btn-logout" type="button" hidden title="Sign out">
+          <svg viewBox="0 0 24 24"><path d="M14 4h5a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1h-5M10 8l-4 4 4 4M6 12h10"/></svg>
+        </button>
+        <div class="who" id="who" hidden>
+          <span class="av" id="who-av">GD</span>
+          <span class="wt"><span class="w1">Welcome back</span><br><span class="w2" id="who-email"></span></span>
+        </div>
+      </div>
+    </header>
+
+    <div class="fbar" id="fbar">
+      <div class="frow">
+        <span class="flab">Period</span>
+        <div class="chipseg" id="per-quick"></div>
+        <span class="f-pair" id="f-custom-wrap" hidden>
+          <select id="f-from" class="sel sel-sm" title="From month"></select>
+          <select id="f-to" class="sel sel-sm" title="To month"></select>
+        </span>
+      </div>
+      <div class="frow">
+        <span class="flab">Compare</span>
+        <div class="chipseg" id="cmp-quick">
+          <button type="button" class="chip" data-cmp="ly">vs last year</button>
+          <button type="button" class="chip" data-cmp="prev">vs previous</button>
+          <button type="button" class="chip" data-cmp="none">Off</button>
+        </div>
+        <span class="fdiv"></span>
+        <div class="msgrow">
+          <div id="ms-rsm" class="ms-slot"></div>
+          <div id="ms-asm" class="ms-slot"></div>
+          <button class="btn" id="btn-more" type="button">Filters</button>
+          <button class="icbtn" id="btn-reset" type="button" title="Reset all filters">
+            <svg viewBox="0 0 24 24"><path d="M3.5 12a8.5 8.5 0 1 0 2.8-6.3M3.5 4.5V9H8"/></svg>
+          </button>
+        </div>
+      </div>
+      <select id="f-period" hidden></select>
+      <select id="f-cmp" hidden>
         <option value="ly">Last year</option>
         <option value="prev">Previous period</option>
         <option value="none">None</option>
       </select>
-    </div>
-    <div class="f-item f-grow"><label>RSM</label><div id="ms-rsm"></div></div>
-    <div class="f-item f-grow"><label>ASM / ASE</label><div id="ms-asm"></div></div>
-    <div class="f-item">
-      <label>&nbsp;</label>
-      <button class="btn" id="btn-more" type="button">Filters</button>
-    </div>
-    <div class="f-item">
-      <label>&nbsp;</label>
-      <button class="btn btn-ghost" id="btn-reset" type="button">Reset</button>
-    </div>
-    <div id="more-pop" class="pop" hidden>
-      <div class="pop-h">Market and product filters</div>
-      <div class="pop-s">These apply to sales lines. Net margin needs them cleared, because field costs are booked by RSM and ASM.</div>
-      <div class="pop-grid">
-        <div><label>Zone</label><div id="ms-zone"></div></div>
-        <div><label>State</label><div id="ms-state"></div></div>
-        <div><label>Sub-channel</label><div id="ms-chan"></div></div>
-        <div><label>Sales / Sampling</label><div id="ms-type"></div></div>
-        <div><label>Category</label><div id="ms-l0"></div></div>
-        <div><label>Brand / range</label><div id="ms-l1"></div></div>
+      <div id="more-pop" class="pop" hidden>
+        <div class="pop-h">Market and product filters</div>
+        <div class="pop-s">These apply to sales lines. Net margin needs them cleared, because field costs are booked by RSM and ASM.</div>
+        <div class="pop-grid">
+          <div><label>Zone</label><div id="ms-zone"></div></div>
+          <div><label>State</label><div id="ms-state"></div></div>
+          <div><label>Sub-channel</label><div id="ms-chan"></div></div>
+          <div><label>Sales / Sampling</label><div id="ms-type"></div></div>
+          <div><label>Category</label><div id="ms-l0"></div></div>
+          <div><label>Brand / range</label><div id="ms-l1"></div></div>
+        </div>
       </div>
     </div>
+
+    <div class="chiprow" id="chips"></div>
+    <div id="notes"></div>
+
+    <main id="page"></main>
+
+    <footer class="foot" id="foot">
+      Net margin = gross margin &minus; transport &minus; operating expenses &minus; field team cost (SO, ASM, RSM and DB claims),
+      matching the tracker&rsquo;s YTD &amp; L3M Summary pivot.
+    </footer>
   </div>
 
-  <div class="chiprow" id="chips"></div>
-  <div id="notes"></div>
-
-  <nav class="tabs" id="nav">
-    <button data-page="overview" class="on" type="button">Overview</button>
-    <button data-page="pl" type="button">P&amp;L statement</button>
-    <button data-page="team" type="button">Sales team</button>
-    <button data-page="products" type="button">Products</button>
-    <button data-page="customers" type="button">Customers &amp; regions</button>
-    <button data-page="returns" type="button">Returns &amp; sampling</button>
-    <button data-page="explorer" type="button">Explorer</button>
-    <button data-page="upload" type="button">Upload files</button>
-    <button data-page="data" type="button">Data</button>
-  </nav>
-
-  <main id="page"></main>
-
-  <footer class="foot" id="foot">
-    Net margin = gross margin &minus; transport &minus; operating expenses &minus; field team cost (SO, ASM, RSM and DB claims),
-    matching the tracker&rsquo;s YTD &amp; L3M Summary pivot.
-  </footer>
 </div>
 
 <div id="err" class="loading" hidden>

@@ -27,51 +27,81 @@ function viewOverview(ctx) {
   const dpt = (k) => hasCmp && T[k] != null && P[k] != null ? T[k] - P[k] : null;
   const tr = (k) => trail.map((t) => t[k] ?? 0);
 
-  let kpis = [
-    kpi({ label: 'Revenue', value: GD.inr(T.revenue), sub: GD.num(T.qty) + ' units sold', delta: dlt('revenue'), cmpLabel, trend: tr('revenue'), hero: true }),
-    kpi({ label: 'Gross margin', value: GD.inr(T.gm), sub: GD.pct(T.gm_pct) + ' of revenue', delta: dpt('gm_pct'), deltaKind: 'pts', cmpLabel, trend: tr('gm_pct'), color: C.SAFFRON }),
-    kpi({ label: 'Contribution', value: GD.inr(T.contrib), sub: GD.pct(T.contrib_pct) + ' after transport and opex', delta: dlt('contrib'), cmpLabel, trend: tr('contrib'), color: C.TEAL }),
+  /* --- KPI row: 4 cards, lime hero first, like the reference --- */
+  const curCust = new Set(GD.cust(sel).filter((r) => +r.revenue > 0).map((r) => r.customer)).size;
+  const prvCust = hasCmp ? new Set(GD.cust(ctx.cmp).filter((r) => +r.revenue > 0).map((r) => r.customer)).size : null;
+  const kpis = [
+    kpi({ label: 'Revenue', value: GD.inr(T.revenue), sub: GD.num(T.qty) + ' units sold', delta: dlt('revenue'), cmpLabel, trend: tr('revenue'), hero: true, icon: 'wallet' }),
+    kpi({ label: 'Gross margin', value: GD.pct(T.gm_pct), sub: GD.inr(T.gm) + ' on ' + GD.inr(T.revenue), delta: dpt('gm_pct'), deltaKind: 'pts', cmpLabel, trend: tr('gm_pct'), color: C.SAFFRON, icon: 'percent' }),
+    kpi({ label: 'Billed customers', value: curCust.toLocaleString(), sub: 'with revenue in the period', delta: hasCmp && prvCust ? GD.growth(curCust, prvCust) : null, cmpLabel, icon: 'people' }),
+    commercial
+      ? kpi({ label: 'Contribution', value: GD.inr(T.contrib), sub: GD.pct(T.contrib_pct) + ' after transport and opex', delta: dlt('contrib'), cmpLabel, trend: tr('contrib'), color: C.TEAL, icon: 'layers' })
+      : kpi({ label: 'Net margin', value: GD.inr(T.nm), sub: GD.pct(T.nm_pct) + ' of revenue', delta: dpt('nm_pct'), deltaKind: 'pts', cmpLabel, trend: tr('nm_pct'), color: C.VIOLET, icon: 'star' }),
   ];
-  if (!commercial) {
-    kpis.push(
-      kpi({ label: 'Field team cost', value: GD.inr(T.field), sub: GD.pct(T.field_pct) + ' of revenue', delta: dpt('field_pct'), deltaKind: 'pts', goodUp: false, cmpLabel, trend: tr('field_pct'), color: C.RED }),
-      kpi({ label: 'Net margin', value: GD.inr(T.nm), sub: GD.pct(T.nm_pct) + ' of revenue', delta: dpt('nm_pct'), deltaKind: 'pts', cmpLabel, trend: tr('nm_pct'), color: C.VIOLET }));
-  } else {
-    const n = new Set(GD.cust(sel).filter((r) => +r.revenue > 0).map((r) => r.customer)).size;
-    kpis.push(kpi({ label: 'Active customers', value: n.toLocaleString(), sub: 'billed in period' }));
-  }
+
+  /* --- Statistics card: two big numbers with delta lines --- */
+  const spend = T.revenue - (commercial ? T.contrib : T.nm);
+  const pspend = hasCmp ? P.revenue - (commercial ? P.contrib : P.nm) : null;
+  const bd = (cur, prev, goodUp = true) => {
+    if (!hasCmp || !prev) return '';
+    const g = GD.growth(cur, prev);
+    const cls = (g >= 0) === goodUp ? 'pos' : 'neg';
+    return `<div class="bd ${cls}">${g >= 0 ? '▲' : '▼'} ${Math.abs(g * 100).toFixed(1)}% <span>vs ${GD.inr(prev)} ${GD.esc(cmpLabel.replace('vs ', ''))}</span></div>`;
+  };
+
+  /* --- "Where it sells": bubbles + share bars by zone (state when zone-filtered) --- */
+  const dim = GD.state.f.zone.length ? 'state' : 'zone';
+  const zs = [...sumBy(GD.sales(sel), (r) => r[dim], ['revenue']).values()]
+    .filter((o) => o.revenue > 0).sort((a, b) => b.revenue - a.revenue);
+  const ztot = zs.reduce((s, o) => s + o.revenue, 0) || 1;
+  const maxR = zs.length ? zs[0].revenue : 1;
+  const bubbles = zs.slice(0, 3).map((o, i) => {
+    const d = Math.max(86, Math.round(172 * Math.sqrt(o.revenue / maxR)));
+    return `<div class="bub b${i + 1}" style="width:${d}px;height:${d}px"><div><div class="bv">${GD.inr(o.revenue)}</div><div class="bl">${GD.esc(String(o._k))}</div></div></div>`;
+  }).join('');
+  const pcol = ['var(--lime-deep)', 'var(--blue)', '#C9CDD6', 'var(--lime-deep)', 'var(--blue)'];
+  const prgs = zs.slice(0, 5).map((o, i) => {
+    const share = o.revenue / ztot * 100;
+    return `<div class="prg"><span class="pl2">${GD.esc(String(o._k))}</span><span class="pbar"><i style="width:${Math.max(2, share)}%;background:${pcol[i]}"></i></span><span class="pv">${share.toFixed(0)}%</span></div>`;
+  }).join('');
 
   return {
     html: `
       <div class="kpis">${kpis.join('')}</div>
-      <div class="caption">Sparklines show the last 12 months up to the end of the selected period.</div>
       <div class="grid g21">
-        <div class="card">${cardHead('Monthly performance', 'Revenue against the comparison period, with margin lines')}<div id="ch-monthly" class="chart"></div></div>
-        <div class="card">${cardHead('Where the money goes', 'From revenue to net margin, ₹ lakh')}<div id="ch-water" class="chart"></div></div>
+        <div class="card">
+          ${cardHeadIc('chart', 'Statistics', hasCmp ? 'Lime is this period, blue is the comparison' : 'Monthly revenue in the period')}
+          <div class="bigstats">
+            <div class="bigstat"><div class="bl">Revenue</div><div class="bv">${GD.inr(T.revenue)}</div>${bd(T.revenue, hasCmp ? P.revenue : null)}</div>
+            <div class="bigstat"><div class="bl">Costs</div><div class="bv">${GD.inr(spend)}</div>${bd(spend, pspend, false)}</div>
+          </div>
+          <div id="ch-monthly" class="chart"></div>
+        </div>
+        <div class="card">
+          ${cardHeadIc('pin', 'Where it sells', dim === 'zone' ? 'Revenue by zone, and each zone’s share' : 'Revenue by state, and each state’s share')}
+          <div class="bub-wrap">${bubbles || '<div class="card-s">No revenue in this view.</div>'}</div>
+          <div>${prgs}</div>
+        </div>
       </div>
-      <div class="grid g231">
-        <div class="card">${cardHead('RSM scorecard', 'Sorted by revenue. Growth compares with the comparison period.')}<div id="tb-rsm"></div></div>
-        <div class="card">${cardHead('What stands out', 'Generated from the numbers in view')}<div id="ins"></div></div>
+      <div class="grid g21">
+        <div class="card">${cardHeadIc('funnel', 'Where the money goes', 'From revenue to net margin, ₹ lakh')}<div id="ch-water" class="chart"></div></div>
+        <div class="card">${cardHeadIc('sparkle', 'What stands out', 'Generated from the numbers in view')}<div id="ins"></div></div>
       </div>
-      <div class="grid g2">
-        <div class="card">${cardHead('Product mix', 'Inner ring is category, outer ring is range. Colour shows gross margin %.')}<div id="ch-mix" class="chart"></div></div>
-        <div class="card">${cardHead('Geography', 'Inner ring is zone, outer ring is state')}<div id="ch-geo" class="chart"></div></div>
-      </div>
-      <div class="card">${cardHead('Billing rhythm', 'Daily revenue in the period. Darker means a bigger billing day.')}<div id="ch-rhythm" class="chart"></div></div>`,
+      <div class="card">${cardHeadIc('people', 'RSM scorecard', 'Sorted by revenue. The full cost build-up is on the Sales team page.')}<div id="tb-rsm"></div></div>`,
     mount() {
-      // monthly performance
+      // monthly performance: thick rounded columns, lime = this period, blue = comparison
       const x = sel.map(GD.pm.label);
       const mt = sel.map((m) => GD.totAll([m]));
       const traces = [];
       if (hasCmp) {
         const have = new Set(GD.months);
         const pv = ctx.cmpFull.map((m) => have.has(m) ? GD.totAll([m]).revenue : null);
-        if (pv.some((v) => v != null)) traces.push({ type: 'bar', x, y: pv.map((v) => v == null ? null : GD.lakh(v)), name: 'Revenue ' + cmpLabel.replace('vs ', ''), marker: { color: '#E4E7EA' }, hovertemplate: 'Comparison ₹%{y:.1f} L<extra></extra>' });
+        if (pv.some((v) => v != null)) traces.push({ type: 'bar', x, y: pv.map((v) => v == null ? null : GD.lakh(v)), name: 'Revenue ' + cmpLabel.replace('vs ', ''), marker: { color: C.CMP_BAR }, hovertemplate: 'Comparison ₹%{y:.1f} L<extra></extra>' });
       }
-      traces.push({ type: 'bar', x, y: mt.map((t) => GD.lakh(t.revenue)), name: 'Revenue', marker: { color: mt.map((t) => GD.lakh(t.revenue)), colorscale: [[0, '#BFE3CE'], [1, C.INDIGO]], showscale: false }, hovertemplate: 'Revenue ₹%{y:.1f} L<extra></extra>' });
-      traces.push({ type: 'scatter', x, y: mt.map((t) => (t.gm_pct ?? 0) * 100), name: 'GM %', yaxis: 'y2', mode: 'lines+markers', line: { color: C.SAFFRON, width: 3, shape: 'spline' }, marker: { size: 8, line: { width: 2, color: 'white' } }, hovertemplate: 'GM %{y:.1f}%<extra></extra>' });
-      if (!commercial) traces.push({ type: 'scatter', x, y: mt.map((t) => (t.nm_pct ?? 0) * 100), name: 'NM %', yaxis: 'y2', mode: 'lines+markers', line: { color: C.GREEN, width: 3, shape: 'spline' }, marker: { size: 8, line: { width: 2, color: 'white' } }, hovertemplate: 'NM %{y:.1f}%<extra></extra>' });
-      plot('ch-monthly', traces, baseLayout(370, true, { barmode: 'group', bargroupgap: 0.08, hovermode: 'x unified', yaxis: Object.assign(baseLayout(0).yaxis, { title: { text: '₹ lakh' } }), yaxis2: { overlaying: 'y', side: 'right', showgrid: false, ticksuffix: '%', tickfont: { color: C.MUTED } } }));
+      traces.push({ type: 'bar', x, y: mt.map((t) => GD.lakh(t.revenue)), name: 'Revenue', marker: { color: C.INDIGO },
+        customdata: mt.map((t) => [(t.gm_pct ?? 0) * 100, (t.nm_pct ?? 0) * 100]),
+        hovertemplate: 'Revenue ₹%{y:.1f} L · GM %{customdata[0]:.1f}%' + (commercial ? '' : ' · NM %{customdata[1]:.1f}%') + '<extra></extra>' });
+      plot('ch-monthly', traces, baseLayout(320, true, { barmode: 'group', bargroupgap: 0.12, hovermode: 'x unified', yaxis: Object.assign(baseLayout(0).yaxis, { title: { text: '₹ lakh' } }) }));
 
       // waterfall
       let steps = [['Revenue', T.revenue, 'absolute'], ['COGS', -T.cogs, 'relative'], ['Gross margin', T.gm, 'total'],
@@ -80,12 +110,12 @@ function viewOverview(ctx) {
         ['RSM', -T.rsm_cost, 'relative'], ['DB claim', -T.db_claim, 'relative'], ['Net margin', T.nm, 'total']]);
       plot('ch-water', [{
         type: 'waterfall', x: steps.map((s) => s[0]), y: steps.map((s) => GD.lakh(s[1])), measure: steps.map((s) => s[2]),
-        connector: { line: { color: '#D4D9DC', dash: 'dot' } }, increasing: { marker: { color: C.GREEN } },
-        decreasing: { marker: { color: '#E8846F' } }, totals: { marker: { color: '#1A1D1F' } },
-        text: steps.map((s) => Math.abs(GD.lakh(s[1])) >= 1 ? GD.lakh(s[1]).toFixed(0) : GD.lakh(s[1]).toFixed(1)),
+        connector: { line: { color: '#D8DBE2', dash: 'dot' } }, increasing: { marker: { color: C.INDIGO } },
+        decreasing: { marker: { color: C.WATER_DOWN } }, totals: { marker: { color: C.WATER_TOT } },
+        text: steps.map((s) => Math.abs(GD.lakh(s[1])) >= 1 ? GD.lakh(s[1]).toFixed(0) : ''),
         textposition: 'outside', cliponaxis: false, textfont: { size: 10, color: C.MUTED },
         hovertemplate: '%{x}: ₹%{y:,.1f} L<extra></extra>',
-      }], baseLayout(370, false, { xaxis: Object.assign(baseLayout(0).xaxis, { tickangle: -40 }), margin: { l: 48, r: 14, t: 26, b: 74 } }));
+      }], baseLayout(475, false, { xaxis: Object.assign(baseLayout(0).xaxis, { tickangle: isPhone() ? -90 : -30, tickfont: { size: isPhone() ? 10 : 12, color: C.MUTED } }), margin: { l: isPhone() ? 38 : 48, r: 14, t: 26, b: isPhone() ? 92 : 80 } }));
 
       // RSM scorecard
       const g = GD.groupPL(sel, (r) => r.rsm);
@@ -105,104 +135,16 @@ function viewOverview(ctx) {
       const cols = [
         { key: 'rsm', label: 'RSM', align: 'l' },
         { key: 'revenue', label: 'Revenue (₹ L)', fmt: (v) => v.toFixed(1), bar: (d) => Math.max(...d.map((r) => r.revenue), 1) },
-        { key: 'gm_pct', label: 'GM %', fmt: GD.pct },
       ];
       if (hasCmp) cols.push({ key: 'growth', label: 'Growth %', fmt: GD.spct, cls: (v) => v == null ? '' : v < 0 ? 'neg' : 'pos' });
       if (commercial) cols.push({ key: 'contrib', label: 'Contribution (₹ L)', fmt: (v) => v.toFixed(1) });
-      else cols.push(
-        { key: 'cost_pct', label: 'Cost %', fmt: GD.pct },
-        { key: 'nm', label: 'NM (₹ L)', fmt: (v) => v.toFixed(1), cls: (v) => v < 0 ? 'neg' : '' },
-        { key: 'nm_pct', label: 'NM %', fmt: GD.pct, cls: (v) => v != null && v < 0 ? 'neg' : '' });
-      cols.push({ key: 'trend', label: '12-month trend', html: (v) => `<span style="display:inline-block;width:130px">${spark(v, C.INDIGO, 130, 30)}</span>` });
+      else cols.push({ key: 'nm_pct', label: 'Net margin %', fmt: GD.pct, cls: (v) => v != null && v < 0 ? 'neg' : '' });
+      cols.push({ key: 'trend', label: '12-month trend', html: (v) => `<span style="display:inline-block;width:150px">${spark(v, C.INDIGO, 150, 30)}</span>` });
       renderTable('tb-rsm', cols, rows, {});
 
       document.getElementById('ins').innerHTML = insights(ctx);
-
-      // product mix sunburst (l0 -> l1)
-      const S = GD.sales(sel);
-      sunburst('ch-mix', S, ['l0', 'l1'], { colorGM: true });
-      // geography sunburst (zone -> state)
-      sunburst('ch-geo', S, ['zone', 'state'], { colorGM: false });
-
-      // billing rhythm
-      rhythm('ch-rhythm', sel);
     },
   };
-}
-
-/* Two-level sunburst built child-up: only positive children are kept, and each
-   parent is the sum of its kept children, so the ring totals always close. */
-function sunburst(id, rows, levels, { colorGM }) {
-  const pairs = sumBy(rows, (r) => r[levels[0]] + '\u0001' + r[levels[1]], ['revenue', 'cogs']);
-  const kids = [...pairs.entries()]
-    .map(([k, o]) => { const [a, b] = k.split('\u0001'); return { a, b, revenue: o.revenue, cogs: o.cogs }; })
-    .filter((o) => o.revenue > 0);
-  if (!kids.length) { document.getElementById(id).innerHTML = '<div class="caption">Nothing to show in this view.</div>'; return; }
-  const byA = new Map();
-  for (const o of kids) {
-    const t = byA.get(o.a) || { revenue: 0, cogs: 0 };
-    t.revenue += o.revenue; t.cogs += o.cogs; byA.set(o.a, t);
-  }
-  const catColor = new Map([...byA.keys()].sort().map((k, i) => [k, SERIES[i % SERIES.length]]));
-  const ids = [], labels = [], parents = [], values = [], colors = [], gmVals = [];
-  const push = (id_, label, parent, o, colorKey) => {
-    ids.push(id_); labels.push(label); parents.push(parent); values.push(o.revenue);
-    const gm = (o.revenue - o.cogs) / o.revenue * 100;
-    gmVals.push(gm);
-    colors.push(colorGM ? gm : catColor.get(colorKey));
-  };
-  for (const [k, o] of byA) push('A\u0001' + k, k, '', o, k);
-  for (const o of kids) push('B\u0001' + o.a + '\u0001' + o.b, o.b, 'A\u0001' + o.a, o, o.a);
-  const trace = {
-    type: 'sunburst', ids, labels, parents, values, branchvalues: 'total',
-    insidetextorientation: 'radial',
-    marker: { colors, line: { color: 'white', width: 2 } },
-    hovertemplate: '<b>%{label}</b><br>₹%{value:,.0f}<br>%{percentRoot:.1%} of total<extra></extra>',
-  };
-  if (colorGM) {
-    trace.marker.colorscale = GM_SCALE;
-    trace.marker.cmin = Math.max(0, quantile(gmVals, 0.05) ?? 0);
-    trace.marker.cmax = Math.max(quantile(gmVals, 0.95) ?? 50, (quantile(gmVals, 0.05) ?? 0) + 1);
-    trace.marker.colorbar = { title: { text: 'GM %' }, thickness: 10, len: 0.7 };
-    trace.hovertemplate = '<b>%{label}</b><br>₹%{value:,.0f}<br>GM %{color:.1f}%<extra></extra>';
-  }
-  plot(id, [trace], baseLayout(380, false, { margin: { l: 8, r: 8, t: 10, b: 8 } }));
-}
-
-function rhythm(id, sel) {
-  const f = GD.state.f;
-  const lo = sel[0] + '-01', hi = GD.pm.add(sel[sel.length - 1], 1) + '-01';
-  let rows = GD.data.daily.filter((r) => r.day >= lo && r.day < hi);
-  if (f.rsm.length) rows = rows.filter((r) => f.rsm.includes(r.rsm));
-  const byDay = new Map();
-  rows.forEach((r) => byDay.set(r.day, (byDay.get(r.day) || 0) + (+r.revenue || 0)));
-  if (!byDay.size) { document.getElementById(id).innerHTML = '<div class="caption">No billing days in this view.</div>'; return; }
-  const days = [...byDay.keys()].sort();
-  const d0 = new Date(days[0] + 'T00:00:00Z');
-  const start = new Date(d0); start.setUTCDate(start.getUTCDate() - ((d0.getUTCDay() + 6) % 7)); // back to Monday
-  const dN = new Date(days[days.length - 1] + 'T00:00:00Z');
-  const nWeeks = Math.floor((dN - start) / (7 * 864e5)) + 1;
-  const z = Array.from({ length: 7 }, () => Array(nWeeks).fill(null));
-  const txt = Array.from({ length: 7 }, () => Array(nWeeks).fill(''));
-  for (let d = new Date(start); d <= dN; d.setUTCDate(d.getUTCDate() + 1)) {
-    const key = d.toISOString().slice(0, 10);
-    const w = Math.floor((d - start) / (7 * 864e5)), dow = (d.getUTCDay() + 6) % 7;
-    const v = byDay.get(key) || 0;
-    z[dow][w] = v / 1e5;
-    txt[dow][w] = d.toUTCString().slice(0, 16) + '<br>₹' + (v / 1e5).toFixed(2) + ' L';
-  }
-  const xs = Array.from({ length: nWeeks }, (_, i) => {
-    const d = new Date(start); d.setUTCDate(d.getUTCDate() + i * 7);
-    return d.getUTCDate() + ' ' + GD.MO[d.getUTCMonth()];
-  });
-  const pos = z.flat().filter((v) => v > 0);
-  plot(id, [{
-    type: 'heatmap', z, x: xs, y: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'], text: txt,
-    hovertemplate: '%{text}<extra></extra>',
-    colorscale: [[0, '#F2F5F3'], [0.3, '#BFE3CE'], [0.7, '#2FA568'], [1, '#124F35']],
-    xgap: 3, ygap: 3, zmin: 0, zmax: pos.length ? quantile(pos, 0.95) : 1,
-    colorbar: { title: { text: '₹ L' }, thickness: 10 },
-  }], baseLayout(260, false, { yaxis: { autorange: 'reversed', showgrid: false, tickfont: { color: C.MUTED } }, xaxis: { showgrid: false, nticks: 14, tickfont: { color: C.MUTED } } }));
 }
 
 function insights(ctx) {
@@ -212,14 +154,14 @@ function insights(ctx) {
   if (hasCmp && P.revenue) {
     const gr = GD.growth(T.revenue, P.revenue);
     const word = Math.abs(gr) < 0.005 ? 'flat' : (gr >= 0 ? 'up ' : 'down ') + Math.abs(gr * 100).toFixed(1) + '%';
-    add(gr >= 0 ? '\u{1F4C8}' : '\u{1F4C9}', '#E1F3E8', `Revenue is <b>${word}</b> ${cmpLabel} (${GD.inr(T.revenue)} against ${GD.inr(P.revenue)}).`);
+    add(gr >= 0 ? '\u{1F4C8}' : '\u{1F4C9}', '#EFF9C8', `Revenue is <b>${word}</b> ${cmpLabel} (${GD.inr(T.revenue)} against ${GD.inr(P.revenue)}).`);
   }
   if (!commercial) {
     const g = [...GD.groupPL(sel, (r) => r.rsm).entries()].filter(([, t]) => t.revenue > T.revenue * 0.02);
     if (g.length >= 2) {
       const best = g.reduce((a, b) => (b[1].nm_pct ?? -9) > (a[1].nm_pct ?? -9) ? b : a);
       const worst = g.reduce((a, b) => (b[1].nm_pct ?? 9) < (a[1].nm_pct ?? 9) ? b : a);
-      add('\u{1F3C6}', '#E1F3E8', `<b>${GD.esc(best[0])}</b> runs the healthiest territory at <b>${GD.pct(best[1].nm_pct)}</b> net margin.`);
+      add('\u{1F3C6}', '#EFF9C8', `<b>${GD.esc(best[0])}</b> runs the healthiest territory at <b>${GD.pct(best[1].nm_pct)}</b> net margin.`);
       if ((worst[1].nm_pct ?? 1) < 0.05) add('⚠️', '#FBEAE7', `<b>${GD.esc(worst[0])}</b> is at <b>${GD.pct(worst[1].nm_pct)}</b> net margin, with field cost at ${GD.pct(worst[1].field_pct)} of revenue.`);
     }
   }
@@ -227,18 +169,18 @@ function insights(ctx) {
     const a = sumBy(GD.sales(sel), (r) => r.l1, ['revenue']);
     const b = sumBy(GD.sales(cmp), (r) => r.l1, ['revenue']);
     const ch = [...new Set([...a.keys(), ...b.keys()])].map((k) => [k, (a.get(k)?.revenue || 0) - (b.get(k)?.revenue || 0)]).sort((x, y) => x[1] - y[1]);
-    if (ch.length && ch[ch.length - 1][1] > 0) add('\u{1F680}', '#F8EFD8', `<b>${GD.esc(ch[ch.length - 1][0])}</b> added the most revenue: <b>${GD.inr(ch[ch.length - 1][1])}</b> ${cmpLabel}.`);
+    if (ch.length && ch[ch.length - 1][1] > 0) add('\u{1F680}', '#EFF9C8', `<b>${GD.esc(ch[ch.length - 1][0])}</b> added the most revenue: <b>${GD.inr(ch[ch.length - 1][1])}</b> ${cmpLabel}.`);
     if (ch.length && ch[0][1] < 0) add('\u{1F53B}', '#FBEAE7', `<b>${GD.esc(ch[0][0])}</b> lost the most: <b>${GD.inr(ch[0][1])}</b> ${cmpLabel}.`);
   }
   const cr = [...sumBy(GD.cust(sel), (r) => r.customer, ['revenue']).values()].map((o) => o.revenue).filter((v) => v > 0).sort((x, y) => y - x);
   const crTot = cr.reduce((s, v) => s + v, 0);
-  if (crTot > 0) add('\u{1F465}', '#E5EFF6', `Top 10 customers bring <b>${GD.pct(cr.slice(0, 10).reduce((s, v) => s + v, 0) / crTot)}</b> of revenue across ${cr.length} billed customers.`);
+  if (crTot > 0) add('\u{1F465}', '#E4EBFC', `Top 10 customers bring <b>${GD.pct(cr.slice(0, 10).reduce((s, v) => s + v, 0) / crTot)}</b> of revenue across ${cr.length} billed customers.`);
   const S = GD.sales(sel);
   const ret = -S.filter((r) => +r.is_return && r.type === 'Sales').reduce((s, r) => s + (+r.revenue || 0), 0);
   const gross = S.filter((r) => !+r.is_return && r.type === 'Sales').reduce((s, r) => s + (+r.revenue || 0), 0);
-  if (gross) add('↩️', '#F0F2F3', `Returns took back <b>${GD.inr(ret)}</b>, or <b>${GD.pct(ret / gross)}</b> of gross sales.`);
+  if (gross) add('↩️', '#F3F4F7', `Returns took back <b>${GD.inr(ret)}</b>, or <b>${GD.pct(ret / gross)}</b> of gross sales.`);
   const samp = S.filter((r) => r.type !== 'Sales').reduce((s, r) => s + (+r.cogs || 0), 0);
-  if (samp) add('\u{1F381}', '#F6E9E6', `Sampling and trade marketing cost <b>${GD.inr(samp)}</b> in product, ${GD.pct(samp / T.revenue)} of revenue.`);
+  if (samp) add('\u{1F381}', '#E4EBFC', `Sampling and trade marketing cost <b>${GD.inr(samp)}</b> in product, ${GD.pct(samp / T.revenue)} of revenue.`);
   return items.join('') || '<div class="card-s">Not enough data in this view.</div>';
 }
 
@@ -329,10 +271,8 @@ function viewTeam(ctx) {
     html: `
       ${commercial ? '<div class="note">Clear the market and product filters to see field costs by RSM and ASM.</div>' : ''}
       <div class="kpis" id="team-kpis"></div>
-      <div class="grid g12">
-        <div class="card">${cardHead('ASM map: size vs profitability', 'Bubble size is field cost. Top-right is big and profitable.')}<div id="ch-asmmap" class="chart"></div></div>
-        <div class="card">${cardHead('Field cost build-up by RSM', 'Salary, travel and incentives at each level')}<div id="ch-fieldcost" class="chart"></div></div>
-      </div>
+      <div class="card">${cardHead('ASM at a glance', 'Sorted by revenue. Lime bars are profitable territories, red ones are losing money — the chip is the margin.')}<div id="ch-asmmap" class="chart"></div></div>
+      <div class="card">${cardHead('Field cost build-up by RSM', 'Salary, travel and incentives at each level, against the costliest RSM')}<div id="ch-fieldcost" class="chart"></div></div>
       <div class="card">${cardHead('Heat check: ' + (commercial ? 'gross' : 'net') + ' margin % by RSM and month', 'Green is healthy, red needs attention. Hover for the numbers.')}<div id="ch-heat" class="chart"></div></div>
       <div class="card">${cardHead('ASM / ASE league table', 'Click a column header to sort')}<div id="tb-asm"></div></div>
       <div class="card">${cardHead('Drill into one RSM', 'Monthly revenue and net margin for the RSM and their ASMs')}
@@ -353,40 +293,42 @@ function viewTeam(ctx) {
       const ga = GD.groupPL(sel, (r) => r.rsm + '\u0001' + r.asm);
       const pts = [...ga.entries()].map(([k, t]) => { const [rsm, asm] = k.split('\u0001'); return { rsm, asm, ...t }; }).filter((p) => p.revenue > 0);
       const yKey = commercial ? 'gm_pct' : 'nm_pct', yLab = commercial ? 'Gross margin %' : 'Net margin %';
-      const yv = pts.map((p) => (p[yKey] ?? 0) * 100);
-      const lo = Math.max(Math.min(...yv, 0), -40) - 3;
-      const hidden = yv.filter((v) => v < -40).length;
-      const rsms = [...new Set(pts.map((p) => p.rsm))].sort();
-      const traces = rsms.map((rsm, i) => {
-        const sub = pts.filter((p) => p.rsm === rsm);
-        const sizes = sub.map((p) => Math.max(commercial ? p.revenue : p.field, 1));
-        const smax = Math.max(...pts.map((p) => Math.max(commercial ? p.revenue : p.field, 1)));
-        return { type: 'scatter', mode: 'markers', name: rsm,
-          x: sub.map((p) => GD.lakh(p.revenue)), y: sub.map((p) => Math.max((p[yKey] ?? 0) * 100, lo + 0.1)),
-          marker: { size: sizes, sizemode: 'area', sizeref: 2 * smax / (42 ** 2), sizemin: 5, color: SERIES[i % SERIES.length], line: { width: 1, color: 'white' } },
-          customdata: sub.map((p) => [p.asm, p.rsm, (p[yKey] ?? 0) * 100]),
-          hovertemplate: '<b>%{customdata[0]}</b><br>%{customdata[1]}<br>Revenue ₹%{x:.1f} L<br>' + yLab + ' %{customdata[2]:.1f}%<extra></extra>' };
-      });
-      const notes = hidden ? [{ x: 0, xref: 'paper', y: lo, yref: 'y', xanchor: 'left', yanchor: 'bottom', showarrow: false, text: `${hidden} ASM(s) below -40% shown at the floor: cost with little or no revenue`, font: { color: C.RED, size: 11 } }] : [];
-      plot('ch-asmmap', traces, baseLayout(420, true, {
-        xaxis: Object.assign(baseLayout(0).xaxis, { title: { text: 'Revenue (₹ lakh)' } }),
-        yaxis: Object.assign(baseLayout(0).yaxis, { title: { text: yLab }, range: [lo, Math.max(...yv, 0) + 5] }),
-        shapes: [{ type: 'line', xref: 'paper', x0: 0, x1: 1, y0: 0, y1: 0, line: { color: '#D4D9DC' } }],
-        annotations: notes,
-      }));
+      // ASM at a glance: ranked revenue bars with a margin chip, in the segmented-row style
+      const sorted = pts.slice().sort((a, b) => b.revenue - a.revenue);
+      const rmax = Math.max(...sorted.map((p) => p.revenue), 1);
+      document.getElementById('ch-asmmap').innerHTML = sorted.map((p) => {
+        const m = (p[yKey] ?? 0) * 100;
+        const chipCls = Math.abs(m) < 0.05 ? 'flat' : (m >= 0 ? 'up' : 'down');
+        const barCol = m >= 0 ? '#C3E53B' : '#F3B8AC';
+        return `<div class="srow" title="${GD.esc(p.asm)} · ${GD.esc(p.rsm)} — revenue ₹${GD.lakh(p.revenue).toFixed(1)} L, ${yLab} ${m.toFixed(1)}%${commercial ? '' : ', field cost ₹' + GD.lakh(p.field).toFixed(1) + ' L'}">` +
+          `<span class="snm">${GD.esc(p.asm)}<small class="srsm">${GD.esc(p.rsm)}</small></span>` +
+          `<span class="sbar"><i style="width:${Math.max(1.2, p.revenue / rmax * 100).toFixed(2)}%;background:${barCol}"></i></span>` +
+          `<span class="spv">₹${GD.lakh(p.revenue).toFixed(1)} L<small><span class="d ${chipCls}">${m >= 0 ? '▲' : '▼'} ${Math.abs(m).toFixed(1)}%</span></small></span></div>`;
+      }).join('') + `<div class="caption" style="margin-top:8px">Chip shows ${yLab.toLowerCase()}. Hover a row for the full numbers.</div>`;
 
-      // field cost build-up
+      // field cost build-up: segmented HTML rows, names never clip
       if (commercial) {
         document.getElementById('ch-fieldcost').innerHTML = '<div class="caption">Not available with market or product filters on.</div>';
       } else {
-        const gg = live.slice().sort((a, b) => a[1].revenue - b[1].revenue);
-        const names = gg.map(([r]) => r);
+        const gg = live.slice().sort((a, b) => b[1].field - a[1].field).filter(([, t]) => t.field > 0);
         const parts = [
-          ['SO salary', (t) => t.so_salary], ['SO travel + incentive', (t) => t.so_travel + t.so_incentive],
-          ['ASM', (t) => t.asm_cost], ['RSM', (t) => t.rsm_cost], ['DB claim', (t) => t.db_claim]];
-        const tr = parts.map(([nm, fn], i) => ({ type: 'bar', orientation: 'h', y: names, x: gg.map(([, t]) => GD.lakh(fn(t))), name: nm, marker: { color: SERIES[i] }, hovertemplate: '%{y}<br>' + nm + ' ₹%{x:.1f} L<extra></extra>' }));
-        const ann = gg.map(([r, t]) => ({ x: GD.lakh(t.field), y: r, text: '  ' + GD.pct(t.field_pct) + ' of rev', showarrow: false, xanchor: 'left', font: { color: C.MUTED, size: 11 } }));
-        plot('ch-fieldcost', tr, baseLayout(420, true, { barmode: 'stack', xaxis: Object.assign(baseLayout(0).xaxis, { title: { text: '₹ lakh' } }), annotations: ann }));
+          ['SO salary', '#C3E53B', (t) => t.so_salary],
+          ['SO travel + incentive', '#9FC224', (t) => t.so_travel + t.so_incentive],
+          ['ASM', '#15171B', (t) => t.asm_cost],
+          ['RSM', '#A9C2F6', (t) => t.rsm_cost],
+          ['DB claim', '#C9CDD6', (t) => t.db_claim]];
+        const mxf = Math.max(...gg.map(([, t]) => t.field), 1);
+        const legend = '<div class="leg">' + parts.map(([nm, col]) => `<span><i style="background:${col}"></i>${nm}</span>`).join('') + '</div>';
+        const rows = gg.map(([r, t]) => {
+          const segs = parts.map(([nm, col, fn]) => {
+            const v = fn(t);
+            return v > 0 ? `<i style="width:${(v / mxf * 100).toFixed(2)}%;background:${col}" title="${GD.esc(nm)} ₹${GD.lakh(v).toFixed(1)} L"></i>` : '';
+          }).join('');
+          return `<div class="srow"><span class="snm">${GD.esc(r)}</span><span class="sbar">${segs}</span>` +
+            `<span class="spv">₹${GD.lakh(t.field).toFixed(1)} L<small>${GD.pct(t.field_pct)} of rev</small></span></div>`;
+        }).join('');
+        document.getElementById('ch-fieldcost').innerHTML = legend + rows +
+          '<div class="caption" style="margin-top:8px">Hover a segment for its amount. Bars are scaled to the costliest RSM.</div>';
       }
 
       // heat check
@@ -401,7 +343,7 @@ function viewTeam(ctx) {
         type: 'heatmap', z, x: sel.map(GD.pm.label), y: order,
         text: z.map((row) => row.map((v) => v == null ? '' : v.toFixed(1) + '%')), texttemplate: '%{text}',
         customdata: rv, hovertemplate: '%{y} · %{x}<br>%{z:.1f}%<br>Revenue ₹%{customdata:.1f} L<extra></extra>',
-        colorscale: [[0, '#D95749'], [0.5, '#F5E7C4'], [1, '#1F9D5B']], zmid: 0, zmin: -lim, zmax: lim,
+        colorscale: C.DIVERGE, zmid: 0, zmin: -lim, zmax: lim,
         xgap: 4, ygap: 4, colorbar: { ticksuffix: '%', thickness: 10 },
       }], baseLayout(70 + 46 * order.length, false, { yaxis: { autorange: 'reversed', showgrid: false, tickfont: { color: C.MUTED } } }));
 
@@ -677,7 +619,7 @@ function viewCustomers(ctx) {
       });
       plot('ch-active', [{
         type: 'scatter', x: sel.map(GD.pm.label), y: act, mode: 'lines+markers+text', text: act, textposition: 'top center',
-        line: { color: C.TEAL, width: 3 }, fill: 'tozeroy', fillcolor: 'rgba(31,157,91,0.12)', cliponaxis: false,
+        line: { color: C.SKY, width: 3 }, fill: 'tozeroy', fillcolor: 'rgba(169,194,246,0.22)', cliponaxis: false,
       }], baseLayout(320, false, { yaxis: Object.assign(baseLayout(0).yaxis, { range: [0, Math.max(...act, 1) * 1.2] }) }));
 
       // lapsed
@@ -731,7 +673,7 @@ function viewReturns(ctx) {
         return { ret: rr, rate: g ? rr / g * 100 : null };
       });
       plot('ch-ret', [
-        { type: 'bar', x, y: perM.map((o) => GD.lakh(o.ret)), name: 'Returns (₹ L)', marker: { color: '#E8846F' }, hovertemplate: 'Returns ₹%{y:.1f} L<extra></extra>' },
+        { type: 'bar', x, y: perM.map((o) => GD.lakh(o.ret)), name: 'Returns (₹ L)', marker: { color: C.WATER_DOWN }, hovertemplate: 'Returns ₹%{y:.1f} L<extra></extra>' },
         { type: 'scatter', x, y: perM.map((o) => o.rate), name: 'Return rate %', yaxis: 'y2', line: { color: C.INK, width: 3 }, hovertemplate: 'Rate %{y:.1f}%<extra></extra>' },
       ], baseLayout(340, true, { hovermode: 'x unified', yaxis: Object.assign(baseLayout(0).yaxis, { title: { text: '₹ lakh' } }), yaxis2: { overlaying: 'y', side: 'right', ticksuffix: '%', showgrid: false, tickfont: { color: C.MUTED } } }));
 
@@ -926,11 +868,20 @@ function viewUpload() {
       up.done.map((d) => `<div class="step"><div class="n">✓</div><div>${GD.esc(d)}</div></div>`).join('') +
       `<div class="caption">The numbers everywhere on this site now include these rows.</div></div>`;
   }
+  const picked = up.files || [];
   body += `<div class="card" style="margin-bottom:12px">
-    ${cardHead('Drop the month’s files', 'Everything in one go — the dashboard works out which file is which from the column headings: ERP sales export, Salary, Expenses, Incentive, DB Claim, Customer Mapping, Trans %.')}
+    ${cardHead('Drop the month’s files', 'Everything in one go — the dashboard tells the files apart by their column headings.')}
     ${GD.api.needs_token ? `<div style="margin-bottom:10px"><input type="password" class="tsearch" id="up-token" placeholder="Access token" value="${GD.esc(up.dashToken)}"></div>` : ''}
-    <input type="file" id="up-files" multiple accept=".xlsx,.xlsm,.csv" style="margin-bottom:10px">
-    <div><button class="btn" id="up-go" type="button"${up.busy ? ' disabled' : ''}>${up.busy ? 'Calculating…' : 'Upload & calculate'}</button></div>
+    <div class="dz" id="up-dz" role="button" tabindex="0">
+      <div class="dz-ic"><svg viewBox="0 0 24 24"><path d="M12 16V5m0 0l-4.5 4.5M12 5l4.5 4.5M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/></svg></div>
+      <div class="dz-t">Drag &amp; drop the month&rsquo;s files here</div>
+      <div class="dz-s">ERP sales export &middot; Salary &middot; Expenses &middot; Incentive &middot; DB Claim &middot; Customer Mapping &middot; Trans % &mdash; .xlsx, .xlsm or .csv</div>
+      <button class="btn btn-ghost btn-sm" id="up-browse" type="button">Browse files</button>
+      <input type="file" id="up-files" multiple accept=".xlsx,.xlsm,.csv" hidden>
+    </div>
+    ${picked.length ? `<div class="dz-files">${picked.map((f, i) =>
+      `<span class="fpill">${GD.esc(f.name)}<span class="fsz">${f.size >= 1048576 ? (f.size / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(f.size / 1024)) + ' KB'}</span><button class="fx" data-fx="${i}" type="button" title="Remove">&times;</button></span>`).join('')}</div>` : ''}
+    <div style="margin-top:14px"><button class="btn" id="up-go" type="button"${up.busy || !picked.length ? ' disabled' : ''}>${up.busy ? 'Calculating…' : picked.length > 1 ? `Upload &amp; calculate (${picked.length} files)` : 'Upload &amp; calculate'}</button></div>
     <div id="up-err" class="note" hidden style="margin-top:10px"></div>
   </div>`;
   if (r) {
@@ -995,18 +946,42 @@ function viewUpload() {
       if (tok) tok.addEventListener('input', () => { up.dashToken = tok.value; });
       const hdrs = () => up.dashToken ? { 'X-Dash-Token': up.dashToken } : {};
       const showErr = (msg) => { const e = document.getElementById('up-err'); if (e) { e.hidden = false; e.textContent = msg; } };
+
+      // dropzone
+      const dz = document.getElementById('up-dz');
+      if (dz) {
+        up.files = up.files || [];
+        const inp = document.getElementById('up-files');
+        const addFiles = (list) => {
+          for (const f of [...list]) {
+            if (!/\.(xlsx|xlsm|csv)$/i.test(f.name)) { showErr(f.name + ' is not an .xlsx, .xlsm or .csv file.'); continue; }
+            if (!up.files.some((x) => x.name === f.name && x.size === f.size)) up.files.push(f);
+          }
+          App.render();
+        };
+        document.getElementById('up-browse').addEventListener('click', (e) => { e.stopPropagation(); inp.click(); });
+        dz.addEventListener('click', () => inp.click());
+        dz.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); inp.click(); } });
+        inp.addEventListener('change', () => { addFiles(inp.files); inp.value = ''; });
+        ['dragenter', 'dragover'].forEach((ev) => dz.addEventListener(ev, (e) => { e.preventDefault(); dz.classList.add('over'); }));
+        ['dragleave', 'drop'].forEach((ev) => dz.addEventListener(ev, (e) => { e.preventDefault(); dz.classList.remove('over'); }));
+        dz.addEventListener('drop', (e) => addFiles(e.dataTransfer.files));
+        document.querySelectorAll('button[data-fx]').forEach((b) => b.addEventListener('click', (e) => {
+          e.stopPropagation(); up.files.splice(+b.dataset.fx, 1); App.render();
+        }));
+      }
+
       const go = document.getElementById('up-go');
       if (go) go.addEventListener('click', async () => {
-        const inp = document.getElementById('up-files');
-        if (!inp.files.length) { showErr('Pick the month’s files first.'); return; }
+        if (!(up.files || []).length) { showErr('Pick the month’s files first.'); return; }
         up.busy = true; up.done = null; App.render();
         try {
           const fd = new FormData();
-          for (const f of inp.files) fd.append('files', f);
+          for (const f of up.files) fd.append('files', f);
           const resp = await fetch('./api/upload', { method: 'POST', body: fd, headers: hdrs() });
           const j = await resp.json();
           if (!resp.ok) throw new Error(j.error || ('HTTP ' + resp.status));
-          up.report = j; up.token = j.token || null; up.costIdx = null;
+          up.report = j; up.token = j.token || null; up.costIdx = null; up.files = [];
         } catch (e) {
           up.report = null; up.token = null;
           up.busy = false; App.render(); showErr(e.message); return;
@@ -1072,7 +1047,7 @@ function viewData() {
           <div class="step"><div class="n">₹</div><div><b>sales.json</b> — invoice lines summed by month, RSM, ASM, zone, state, channel, category, range, sub-category, pack and type.</div></div>
           <div class="step"><div class="n">\u{1F465}</div><div><b>costs.json</b> — field-team cost lines (salary, travel, incentive, DB claim) by month, RSM and ASM.</div></div>
           <div class="step"><div class="n">\u{1F4E6}</div><div><b>skus.json</b> and <b>customers.json</b> — SKU-level and customer-level cuts for the tables.</div></div>
-          <div class="step"><div class="n">\u{1F4C5}</div><div><b>daily.json</b> — daily billing for the rhythm heatmap.</div></div>
+          <div class="step"><div class="n">\u{1F4C5}</div><div><b>daily.json</b> — revenue by billing day and RSM.</div></div>
         </div>
       </div>`,
     mount() {},
