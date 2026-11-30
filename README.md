@@ -17,7 +17,6 @@ sit under a sub-path such as `https://kioskdash.godesi.in/sales`.
 | `aggregates.py`, `dump.py` | Shared calculation logic (dump.py is the tracker's rules) |
 | `website/` | The dashboard front end |
 | `P_L_tracker_retail_New.xlsx` | The old tracker — now an import/export format |
-| `app (8).py` | The old Streamlit app (kept for reference) |
 
 Views: Overview, P&L statement, Sales team, Products, Customers & regions,
 Returns & sampling, Explorer (pivot any cut), Upload files, Data. Filters: period
