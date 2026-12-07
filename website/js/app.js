@@ -39,6 +39,13 @@ App.loadStatus = async function () {
   } catch (e) { GD.api = null; }
 };
 
+/* Read-only guest login (config.guest.js, gitignored, added by package_site.py).
+   When set, visitors are signed in as the guest automatically: no login page,
+   no Upload page. The master opens /admin to get the real login. */
+App.guest = window.GD_GUEST && window.GD_GUEST.email && window.GD_GUEST.password ? window.GD_GUEST : null;
+App.isAdminPath = location.pathname.replace(/\/+$/, '') === '/admin';
+App.isGuest = (email) => !!(App.guest && email && email.toLowerCase() === App.guest.email.toLowerCase());
+
 App.boot = async function () {
   const cfg = window.GD_CONFIG || {};
   if (cfg.supabaseUrl && cfg.supabaseAnonKey && window.supabase) {
@@ -47,6 +54,17 @@ App.boot = async function () {
     App.initLogin();
     let session = null;
     try { session = (await App.sb.auth.getSession()).data.session; } catch (e) { /* treated as signed out */ }
+    // on /admin, a guest session gives way to the real login
+    if (session && App.isAdminPath && App.isGuest(session.user?.email)) {
+      try { await App.sb.auth.signOut(); } catch (e) { /* ignore */ }
+      session = null;
+    }
+    if (!session && App.guest && !App.isAdminPath) {
+      try {
+        const { error } = await App.sb.auth.signInWithPassword({ email: App.guest.email, password: App.guest.password });
+        if (!error) session = (await App.sb.auth.getSession()).data.session;
+      } catch (e) { /* falls back to the login page */ }
+    }
     if (!session) { App.showLogin(); return; }   // App.start() runs after sign-in
   } else {
     GD.mode = 'static';
@@ -76,12 +94,15 @@ App.start = async function () {
   App.initNav();
 
   if (App.sb) {
-    const out = document.getElementById('btn-logout');
-    out.hidden = false;
-    out.addEventListener('click', async () => { try { await App.sb.auth.signOut(); } catch (e) {} location.reload(); });
     let email = '';
     try { email = (await App.sb.auth.getSession()).data.session?.user?.email || ''; } catch (e) { /* chip stays hidden */ }
-    if (email) {
+    const guest = App.isGuest(email);
+    const out = document.getElementById('btn-logout');
+    out.hidden = guest;
+    // signing out leaves /admin, so the read-only guest view comes back (or the login page when no guest is set up)
+    out.addEventListener('click', async () => { try { await App.sb.auth.signOut(); } catch (e) {} location.replace(location.origin + '/'); });
+    document.getElementById('view-only').hidden = !guest;
+    if (email && !guest) {
       document.getElementById('who').hidden = false;
       document.getElementById('who-email').textContent = email;
       document.getElementById('who-av').textContent = email.slice(0, 2).toUpperCase();

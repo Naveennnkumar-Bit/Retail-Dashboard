@@ -1,5 +1,6 @@
 # ---- secrets: NEVER in git ----
 supabase_creds.json
+website/config.guest.js
 .env
 *.pem
 

@@ -82,6 +82,8 @@ select, input { font-family: var(--body-font); }
   display: grid; place-items: center; transition: border-color .15s, background .15s; }
 .icbtn:hover { border-color: #B9BDC7; background: #FAFBFC; }
 .icbtn svg { width: 15px; height: 15px; stroke: var(--ink); fill: none; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.viewonly { display: inline-flex; align-items: center; height: 32px; padding: 0 14px; border-radius: 999px; border: 1px solid #DFE1E7;
+  background: var(--card); font-size: 12.5px; font-weight: 600; color: #6B7280; white-space: nowrap; }
 .who { display: flex; align-items: center; gap: 8px; background: var(--card); border: 1px solid #DFE1E7;
   border-radius: 999px; padding: 4px 12px 4px 5px; }
 .who .av { width: 27px; height: 27px; border-radius: 50%; background: var(--lime); color: var(--lime-ink);

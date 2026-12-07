@@ -14,6 +14,7 @@
 <script src="https://cdn.plot.ly/plotly-2.35.2.min.js" charset="utf-8"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
 <script src="./config.js"></script>
+<script src="/config.guest.js"></script>
 </head>
 <body>
 
@@ -77,6 +78,7 @@
         <h1 id="page-title">Overview</h1>
       </div>
       <div class="mh-right">
+        <span class="viewonly" id="view-only" hidden>View only</span>
         <button class="icbtn" id="btn-logout" type="button" hidden title="Sign out">
           <svg viewBox="0 0 24 24"><path d="M14 4h5a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1h-5M10 8l-4 4 4 4M6 12h10"/></svg>
         </button>
